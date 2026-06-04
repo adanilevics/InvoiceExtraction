@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Invoice Extractor</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      padding: 20px 32px;
+      border-bottom: 1px solid #1e2535;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0f1117;
+    }
+    header h1 { font-size: 1.2rem; font-weight: 600; color: #f8fafc; letter-spacing: -0.3px; }
+    header span { font-size: 0.75rem; color: #64748b; }
+
+    /* ── API Key bar ── */
+    #api-bar {
+      background: #161b27;
+      border-bottom: 1px solid #1e2535;
+      padding: 10px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    #api-bar label { font-size: 0.8rem; color: #94a3b8; white-space: nowrap; }
+    #api-key-input {
+      flex: 1;
+      background: #0f1117;
+      border: 1px solid #2d3748;
+      border-radius: 6px;
+      padding: 6px 12px;
+      color: #e2e8f0;
+      font-size: 0.85rem;
+      font-family: monospace;
+      max-width: 500px;
+    }
+    #api-key-input:focus { outline: none; border-color: #4f8ef7; }
+    #api-status { font-size: 0.75rem; color: #64748b; }
+    #api-status.ok { color: #34d399; }
+
+    /* ── Main layout ── */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 400px 1fr;
+      grid-template-rows: 1fr;
+      min-height: 0;
+      max-height: 100%;
+      overflow: hidden;
+    }
+
+    /* ── Left panel ── */
+    #left-panel {
+      border-right: 1px solid #1e2535;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      height: 100%;
+      min-height: 0;
+    }
+
+    /* ── Drop zone ── */
+    #drop-zone {
+      margin: 20px;
+      border: 2px dashed #2d3748;
+      border-radius: 12px;
+      padding: 32px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      flex-shrink: 0;
+    }
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: #4f8ef7;
+      background: rgba(79, 142, 247, 0.05);
+    }
+    #drop-zone .icon { font-size: 2rem; margin-bottom: 10px; }
+    #drop-zone p { font-size: 0.85rem; color: #94a3b8; line-height: 1.5; }
+    #drop-zone strong { color: #4f8ef7; }
+    #file-input { display: none; }
+
+    /* ── Upload button ── */
+    #upload-btn {
+      margin: 0 20px 16px;
+      padding: 10px;
+      background: #4f8ef7;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    #upload-btn:hover { background: #3b7de8; }
+    #upload-btn:disabled { background: #2d3748; color: #64748b; cursor: not-allowed; }
+
+    /* ── File list ── */
+    #file-list {
+      margin: 0 20px 12px;
+      max-height: 80px;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+    .file-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #1e2535;
+      border-radius: 20px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      color: #94a3b8;
+      margin: 3px 3px 3px 0;
+    }
+    .file-chip .remove {
+      cursor: pointer;
+      color: #64748b;
+      font-size: 0.9rem;
+      line-height: 1;
+    }
+    .file-chip .remove:hover { color: #f87171; }
+
+    /* ── Status / progress ── */
+    #status {
+      margin: 0 20px 12px;
+      font-size: 0.8rem;
+      color: #94a3b8;
+      min-height: 18px;
+      flex-shrink: 0;
+    }
+    #status.error { color: #f87171; }
+    #status.success { color: #34d399; }
+
+    /* ── Processed list ── */
+    #processed-header {
+      padding: 0 20px 8px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      flex-shrink: 0;
+    }
+    #processed-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 20px 20px;
+    }
+    .processed-item {
+      background: #161b27;
+      border: 1px solid #1e2535;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .processed-item:hover { border-color: #4f8ef7; }
+    .processed-item.selected { border-color: #4f8ef7; background: #1a2236; }
+    .processed-item .pi-filename {
+      font-size: 0.8rem;
+      color: #64748b;
+      margin-bottom: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .processed-item .pi-supplier {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #f8fafc;
+      margin-bottom: 2px;
+    }
+    .processed-item .pi-meta {
+      font-size: 0.78rem;
+      color: #94a3b8;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .processed-item .pi-time {
+      font-size: 0.7rem;
+      color: #4a5568;
+      margin-bottom: 4px;
+    }
+    .remove-item {
+      margin-left: auto;
+      background: none;
+      border: none;
+      color: #f87171;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+      line-height: 1;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      transition: color 0.15s, background 0.15s;
+    }
+    .remove-item:hover { color: #ff3b3b; background: rgba(248,113,113,0.15); }
+    .remove-item svg { pointer-events: none; }
+    .badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 10px;
+      font-size: 0.7rem;
+      font-weight: 600;
+    }
+    .badge-green { background: rgba(52,211,153,0.15); color: #34d399; }
+    .badge-yellow { background: rgba(251,191,36,0.15); color: #fbbf24; }
+    .badge-red { background: rgba(248,113,113,0.15); color: #f87171; }
+    .badge-blue { background: rgba(79,142,247,0.15); color: #4f8ef7; }
+
+    /* ── Right panel ── */
+    #right-panel {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      height: 100%;
+      min-height: 0;
+    }
+
+    /* ── Tabs ── */
+    #tabs {
+      display: flex;
+      border-bottom: 1px solid #1e2535;
+      padding: 0 24px;
+      flex-shrink: 0;
+    }
+    .tab {
+      padding: 14px 16px;
+      font-size: 0.85rem;
+      color: #64748b;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s;
+      user-select: none;
+    }
+    .tab:hover { color: #94a3b8; }
+    .tab.active { color: #f8fafc; border-bottom-color: #4f8ef7; }
+
+    /* ── Detail view ── */
+    #detail-view {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: none;
+    }
+    #detail-view.active { display: block; }
+    #detail-placeholder {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #2d3748;
+      font-size: 0.9rem;
+      gap: 8px;
+    }
+    #detail-placeholder .big { font-size: 2.5rem; }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .detail-field {
+      background: #161b27;
+      border: 1px solid #1e2535;
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .detail-field label {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+    .detail-field .value {
+      font-size: 0.95rem;
+      color: #f8fafc;
+      font-weight: 500;
+    }
+    .detail-field .value.null { color: #4a5568; font-style: italic; }
+    .detail-field.full { grid-column: 1 / -1; }
+
+    /* ── Table view ── */
+    #table-view {
+      flex: 1;
+      overflow: auto;
+      padding: 24px;
+      display: none;
+    }
+    #table-view.active { display: block; }
+    .table-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    #clear-btn, #export-btn, #export-detailed-btn {
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      border: 1px solid #2d3748;
+      background: transparent;
+    }
+    #clear-btn { color: #94a3b8; }
+    #clear-btn:hover { border-color: #f87171; color: #f87171; }
+    #export-btn { color: #34d399; border-color: #34d399; }
+    #export-btn:hover { background: rgba(52,211,153,0.1); }
+    #export-detailed-btn { color: #6ee7b7; border-color: #2d4a3e; font-size: 0.75rem; padding: 6px 10px; }
+    #export-detailed-btn:hover { background: rgba(52,211,153,0.07); border-color: #34d399; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    th {
+      text-align: left;
+      padding: 10px 12px;
+      background: #161b27;
+      color: #64748b;
+      font-weight: 600;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid #1e2535;
+      white-space: nowrap;
+    }
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #1e2535;
+      color: #cbd5e1;
+      vertical-align: top;
+    }
+    tr:hover td { background: #161b27; }
+    td.null { color: #4a5568; font-style: italic; }
+
+    /* ── Chat view ── */
+    #chat-view {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #chat-view.active { display: flex; }
+    #chat-toolbar {
+      display: flex;
+      justify-content: flex-end;
+      padding: 8px 24px 0;
+      flex-shrink: 0;
+    }
+    #clear-chat-btn {
+      background: none;
+      border: 1px solid #2d3748;
+      color: #64748b;
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    #clear-chat-btn:hover { border-color: #f87171; color: #f87171; }
+    #chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    #chat-empty {
+      margin: auto;
+      text-align: center;
+      color: #2d3748;
+    }
+    #chat-empty .big { font-size: 2.5rem; margin-bottom: 8px; }
+    #chat-empty p { font-size: 0.85rem; }
+    .msg {
+      max-width: 75%;
+      padding: 12px 16px;
+      border-radius: 12px;
+      line-height: 1.55;
+      font-size: 0.875rem;
+      white-space: pre-wrap;
+      opacity: 0;
+      transform: translateY(6px);
+      animation: msgIn 0.22s ease forwards;
+    }
+    @keyframes msgIn {
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #4f8ef7;
+      color: white;
+      border-bottom-right-radius: 3px;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: #161b27;
+      border: 1px solid #1e2535;
+      color: #e2e8f0;
+      border-bottom-left-radius: 3px;
+    }
+
+    /* ── Chat message formatting ── */
+    .msg.assistant strong { color: #f8fafc; font-weight: 600; }
+    .msg.assistant em { color: #94a3b8; font-style: italic; }
+    .msg.assistant code {
+      background: #0f1117;
+      border: 1px solid #2d3748;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: monospace;
+      font-size: 0.82rem;
+      color: #7dd3fc;
+    }
+    .chat-link {
+      color: #4f8ef7;
+      text-decoration: underline;
+      text-decoration-style: dotted;
+      text-underline-offset: 3px;
+      cursor: pointer;
+      transition: color 0.15s;
+    }
+    .chat-link:hover { color: #93c5fd; }
+    .cursor {
+      display: inline-block;
+      color: #4f8ef7;
+      animation: blink 0.8s step-start infinite;
+      margin-left: 1px;
+    }
+    @keyframes blink {
+      50% { opacity: 0; }
+    }
+
+    /* ── Typing indicator ── */
+    .msg.thinking {
+      align-self: flex-start;
+      background: #161b27;
+      border: 1px solid #1e2535;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4f8ef7;
+      animation: bounce 1.1s ease-in-out infinite;
+    }
+    .dot:nth-child(2) { animation-delay: 0.18s; }
+    .dot:nth-child(3) { animation-delay: 0.36s; }
+    @keyframes bounce {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30%            { transform: translateY(-5px); opacity: 1; }
+    }
+    #chat-input-area {
+      padding: 16px 24px;
+      border-top: 1px solid #1e2535;
+      display: flex;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    #chat-input {
+      flex: 1;
+      background: #161b27;
+      border: 1px solid #2d3748;
+      border-radius: 8px;
+      padding: 10px 14px;
+      color: #e2e8f0;
+      font-size: 0.875rem;
+      resize: none;
+      min-height: 44px;
+      max-height: 120px;
+      line-height: 1.4;
+      font-family: inherit;
+    }
+    #chat-input:focus { outline: none; border-color: #4f8ef7; }
+    #send-btn {
+      padding: 10px 18px;
+      background: #4f8ef7;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+      align-self: flex-end;
+    }
+    #send-btn:hover { background: #3b7de8; }
+    #send-btn:disabled { background: #2d3748; color: #64748b; cursor: not-allowed; }
+
+    /* ── Document preview ── */
+    .preview-section { margin-top: 8px; }
+    .preview-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 10px;
+    }
+    .preview-page { margin-bottom: 16px; }
+    .preview-page-num {
+      font-size: 0.75rem;
+      color: #64748b;
+      margin-bottom: 6px;
+    }
+    .preview-img {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid #1e2535;
+      cursor: zoom-in;
+      transition: border-color 0.15s, box-shadow 0.15s;
+      display: block;
+    }
+    .preview-img:hover {
+      border-color: #4f8ef7;
+      box-shadow: 0 0 0 2px rgba(79,142,247,0.2);
+    }
+
+    /* ── Stats bar ── */
+    #stats-bar {
+      background: #161b27;
+      border-bottom: 1px solid #1e2535;
+      padding: 10px 32px;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+      min-height: 42px;
+    }
+    .stat-item {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .stat-label {
+      font-size: 0.7rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+    }
+    .stat-value {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .stat-divider {
+      width: 1px;
+      height: 18px;
+      background: #1e2535;
+      flex-shrink: 0;
+    }
+    #stats-bar.empty { display: none; }
+
+    /* ── Scrollbar styling ── */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2d3748; border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📄 Invoice Extractor</h1>
+  <span></span>
+</header>
+
+<div id="api-bar">
+  <label for="api-key-input">API Key</label>
+  <input id="api-key-input" type="password" placeholder="sk-ant-..." autocomplete="off" />
+  <span id="api-status"></span>
+</div>
+
+<!-- Stats bar -->
+<div id="stats-bar" class="empty"></div>
+
+<main>
+
+  <!-- LEFT: Upload + processed list -->
+  <div id="left-panel">
+
+    <div id="drop-zone">
+      <div class="icon">📂</div>
+      <p><strong>Click to browse</strong> or drag & drop invoices here</p>
+      <p style="margin-top:6px;font-size:0.75rem;">PDF, PNG, JPG, TIFF supported</p>
+      <input id="file-input" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tiff,.bmp,.webp" />
+    </div>
+
+    <div id="file-list"></div>
+
+    <button id="upload-btn" disabled>Process Invoices</button>
+
+    <div id="status"></div>
+
+    <div id="processed-header" style="display:none;">Processed Documents</div>
+    <div id="processed-list"></div>
+
+  </div>
+
+  <!-- RIGHT: Tabs -->
+  <div id="right-panel">
+
+    <div id="tabs">
+      <div class="tab active" data-tab="detail">Detail View</div>
+      <div class="tab" data-tab="table">Table View</div>
+      <div class="tab" data-tab="chat">Chat</div>
+    </div>
+
+    <!-- Detail -->
+    <div id="detail-view" class="active">
+      <div id="detail-placeholder">
+        <div class="big">🧾</div>
+        <div>Select a processed invoice to view details</div>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div id="table-view">
+      <div class="table-actions">
+        <button id="export-btn">⬇ Export Excel</button>
+        <button id="export-detailed-btn">⬇ Export Detailed</button>
+        <button id="clear-btn">Clear all</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>File</th>
+            <th>Type</th>
+            <th>Language</th>
+            <th>Invoice #</th>
+            <th>Date</th>
+            <th>Supplier</th>
+            <th>Total</th>
+            <th>Currency</th>
+            <th>Confidence</th>
+          </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+
+    <!-- Chat -->
+    <div id="chat-view">
+      <div id="chat-toolbar">
+        <button id="clear-chat-btn" title="Clear conversation">↺ Clear chat</button>
+      </div>
+      <div id="chat-messages">
+        <div id="chat-empty">
+          <div class="big">💬</div>
+          <p>Upload invoices then ask anything about them.</p>
+          <p style="margin-top:4px;font-size:0.75rem;color:#4a5568">e.g. "What is the total across all invoices?"</p>
+        </div>
+      </div>
+      <div id="chat-input-area">
+        <textarea id="chat-input" placeholder="Ask a question about your invoices..." rows="1"></textarea>
+        <button id="send-btn">Send</button>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let selectedFiles = [];
+  let allResults = [];
+  let selectedIndex = null;
+
+  // ── API Key ────────────────────────────────────────────────────────────────
+  const apiKeyInput = document.getElementById("api-key-input");
+  const apiStatus = document.getElementById("api-status");
+
+  const savedKey = localStorage.getItem("invoice_api_key");
+  if (savedKey) { apiKeyInput.value = savedKey; setApiStatus(true); }
+
+  apiKeyInput.addEventListener("input", () => {
+    const val = apiKeyInput.value.trim();
+    localStorage.setItem("invoice_api_key", val);
+    setApiStatus(val.startsWith("sk-ant-"));
+    updateUploadBtn();
+  });
+
+  function setApiStatus(ok) {
+    apiStatus.textContent = ok ? "✓ Key saved" : "";
+    apiStatus.className = ok ? "ok" : "";
+  }
+
+  function getApiKey() { return apiKeyInput.value.trim(); }
+
+  // ── File handling ──────────────────────────────────────────────────────────
+  const dropZone = document.getElementById("drop-zone");
+  const fileInput = document.getElementById("file-input");
+  const fileList = document.getElementById("file-list");
+  const uploadBtn = document.getElementById("upload-btn");
+
+  dropZone.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => addFiles(fileInput.files));
+
+  dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+  dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.classList.remove("drag-over");
+    addFiles(e.dataTransfer.files);
+  });
+
+  function addFiles(files) {
+    for (const f of files) {
+      if (!selectedFiles.find(x => x.name === f.name)) selectedFiles.push(f);
+    }
+    renderFileList();
+    updateUploadBtn();
+  }
+
+  function renderFileList() {
+    fileList.innerHTML = selectedFiles.map((f, i) => `
+      <span class="file-chip">
+        📄 ${f.name}
+        <span class="remove" data-i="${i}">×</span>
+      </span>`).join("");
+    fileList.querySelectorAll(".remove").forEach(el =>
+      el.addEventListener("click", () => {
+        selectedFiles.splice(+el.dataset.i, 1);
+        renderFileList();
+        updateUploadBtn();
+      })
+    );
+  }
+
+  function updateUploadBtn() {
+    uploadBtn.disabled = selectedFiles.length === 0 || !getApiKey().startsWith("sk-ant-");
+  }
+
+  // ── Upload & process ───────────────────────────────────────────────────────
+  const statusEl = document.getElementById("status");
+
+  uploadBtn.addEventListener("click", async () => {
+    if (!selectedFiles.length || !getApiKey()) return;
+
+    uploadBtn.disabled = true;
+    setStatus("Starting...", "");
+
+    const formData = new FormData();
+    selectedFiles.forEach(f => formData.append("files", f));
+
+    try {
+      const res = await fetch("/upload", {
+        method: "POST",
+        headers: { "X-API-Key": getApiKey() },
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        setStatus(err.error || "Upload failed", "error");
+        return;
+      }
+
+      // Read the streaming NDJSON response line by line
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let processed = 0;
+      let total = selectedFiles.length;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop(); // keep incomplete line in buffer
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const event = JSON.parse(line);
+            const { result, progress } = event;
+            processed = progress.done;
+            total = progress.total;
+
+            allResults.push(result);
+            renderProcessedList();
+            renderTable();
+            hideChatEmpty();
+            setStatus(`Processing ${progress.done} of ${progress.total}...`, "");
+          } catch (e) {
+            console.warn("Failed to parse line:", line);
+          }
+        }
+      }
+
+      selectedFiles = [];
+      renderFileList();
+      setStatus(`✓ ${processed} invoice(s) processed`, "success");
+
+    } catch (e) {
+      setStatus("Network error: " + e.message, "error");
+    } finally {
+      updateUploadBtn();
+    }
+  });
+
+  function setStatus(msg, cls) {
+    statusEl.textContent = msg;
+    statusEl.className = cls;
+  }
+
+  // ── Processed list ─────────────────────────────────────────────────────────
+  const processedHeader = document.getElementById("processed-header");
+  const processedList = document.getElementById("processed-list");
+
+  function renderProcessedList() {
+    if (!allResults.length) { processedHeader.style.display = "none"; processedList.innerHTML = ""; return; }
+    processedHeader.style.display = "block";
+    document.getElementById("processed-header").style.display = "block";
+    processedList.innerHTML = allResults.map((r, i) => {
+      const conf = r.confidence || 0;
+      const badgeCls = conf >= 0.8 ? "badge-green" : conf >= 0.5 ? "badge-yellow" : "badge-red";
+      return `
+        <div class="processed-item ${selectedIndex === i ? "selected" : ""}" data-i="${i}">
+          <div class="pi-filename">${r.source_file || "Unknown"}</div>
+          ${r.processed_at ? `<div class="pi-time">Processed ${r.processed_at}</div>` : ""}
+          <div class="pi-supplier">${r.supplier_name || "Unknown supplier"}</div>
+          <div class="pi-meta">
+            <span>${r.invoice_number || "No inv. #"}</span>
+            <span>${r.total_amount != null ? (r.currency || "") + " " + Number(r.total_amount).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) : "No total"}</span>
+            <span class="badge ${badgeCls}">${Math.round(conf * 100)}%</span>
+            ${r.document_language && r.document_language !== "English" ? `<span class="badge badge-blue">${r.document_language}</span>` : ""}
+            <span class="badge ${r.extraction_method === 'text+regex' ? 'badge-green' : 'badge-blue'}">${r.extraction_method === 'text+regex' ? 'Tier 1' : 'Tier 2'}</span>
+            <button class="remove-item" data-id="${r.id}" title="Remove invoice">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                <path d="M10 11v6"></path>
+                <path d="M14 11v6"></path>
+                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+              </svg>
+            </button>
+          </div>
+        </div>`;
+    }).join("");
+
+    processedList.querySelectorAll(".processed-item").forEach(el =>
+      el.addEventListener("click", (e) => {
+        if (e.target.classList.contains("remove-item")) return;
+        selectResult(+el.dataset.i);
+      })
+    );
+
+    processedList.querySelectorAll(".remove-item").forEach(btn =>
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.id;
+        await fetch(`/delete/${id}`, { method: "DELETE" });
+        const idx = allResults.findIndex(r => r.id === id);
+        if (idx !== -1) allResults.splice(idx, 1);
+        if (selectedIndex === idx) selectedIndex = null;
+        else if (selectedIndex > idx) selectedIndex--;
+        renderProcessedList();
+        renderTable();
+      })
+    );
+  }
+
+  // ── Detail view ────────────────────────────────────────────────────────────
+  const detailView = document.getElementById("detail-view");
+
+  function selectResult(i) {
+    selectedIndex = i;
+    renderProcessedList();
+    showTab("detail");
+    renderDetail(allResults[i]);
+  }
+
+  function renderDetail(r) {
+    const field = (label, value, full) => `
+      <div class="detail-field ${full ? "full" : ""}">
+        <label>${label}</label>
+        <div class="value ${value == null ? "null" : ""}">${value != null ? value : "Not found"}</div>
+      </div>`;
+
+    const previews = (r.preview_urls && r.preview_urls.length)
+      ? `<div class="preview-section">
+          <div class="preview-label">Document Preview</div>
+          ${r.preview_urls.map((url, i) => `
+            <div class="preview-page">
+              ${r.preview_urls.length > 1 ? `<div class="preview-page-num">Page ${i + 1}</div>` : ""}
+              <img src="${url}" alt="Page ${i + 1}" class="preview-img" onclick="openLightbox('${url}')" />
+            </div>`).join("")}
+        </div>`
+      : "";
+
+    detailView.innerHTML = `
+      <div class="detail-grid">
+        ${field("Supplier Name", r.supplier_name)}
+        ${field("Document Type", r.document_type)}
+        ${field("Invoice Number", r.invoice_number)}
+        ${field("Invoice Date", r.invoice_date)}
+        ${field("Total Amount", r.total_amount != null ? `${Number(r.total_amount).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})} ${r.currency || ""}` : null)}
+        ${field("Currency", r.currency ? `${r.currency}${r.currency_inferred ? " (inferred)" : ""}` : null)}
+        ${field("Language", r.document_language)}
+        ${field("Pages", r.page_count || 1)}
+        ${field("Confidence", r.confidence != null ? Math.round(r.confidence * 100) + "%" : null)}
+        ${field("Extraction Method", r.extraction_method === "text+regex" ? "Text + Regex (Tier 1)" : r.extraction_method === "ai_vision" ? "AI Vision (Tier 2)" : r.extraction_method)}
+        ${r.processed_at ? field("Processed At", r.processed_at) : ""}
+        ${r.notes ? field("Notes", r.notes, true) : ""}
+      </div>
+      ${previews}`;
+  }
+
+  // ── Lightbox ───────────────────────────────────────────────────────────────
+  function openLightbox(url) {
+    const lb = document.createElement("div");
+    lb.id = "lightbox";
+    lb.style.cssText = `
+      position:fixed;inset:0;background:rgba(0,0,0,0.9);z-index:9999;
+      display:flex;align-items:center;justify-content:center;cursor:zoom-out;`;
+    lb.innerHTML = `<img src="${url}" style="max-width:90vw;max-height:90vh;border-radius:6px;box-shadow:0 0 40px rgba(0,0,0,0.8);" />`;
+    lb.addEventListener("click", () => lb.remove());
+    document.body.appendChild(lb);
+  }
+
+  // ── Table view ─────────────────────────────────────────────────────────────
+  const tableBody = document.getElementById("table-body");
+  const clearBtn = document.getElementById("clear-btn");
+  const exportBtn = document.getElementById("export-btn");
+  const exportDetailedBtn = document.getElementById("export-detailed-btn");
+
+  exportBtn.addEventListener("click", () => {
+    if (!allResults.length) return;
+    window.location.href = "/export/simple";
+  });
+
+  exportDetailedBtn.addEventListener("click", () => {
+    if (!allResults.length) return;
+    window.location.href = "/export";
+  });
+
+  function renderTable() {
+    tableBody.innerHTML = allResults.map(r => {
+      const conf = r.confidence || 0;
+      const badgeCls = conf >= 0.8 ? "badge-green" : conf >= 0.5 ? "badge-yellow" : "badge-red";
+      const nullTd = v => v != null ? `<td>${v}</td>` : `<td class="null">—</td>`;
+      return `<tr>
+        <td style="font-size:0.75rem;color:#64748b">${r.source_file || "—"}</td>
+        ${nullTd(r.document_type)}
+        ${nullTd(r.document_language)}
+        ${nullTd(r.invoice_number)}
+        ${nullTd(r.invoice_date)}
+        ${nullTd(r.supplier_name)}
+        ${nullTd(r.total_amount != null ? Number(r.total_amount).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) : null)}
+        ${nullTd(r.currency)}
+        <td><span class="badge ${badgeCls}">${Math.round(conf * 100)}%</span></td>
+      </tr>`;
+    }).join("");
+  }
+
+  clearBtn.addEventListener("click", async () => {
+    await fetch("/clear", { method: "POST" });
+    allResults = [];
+    selectedIndex = null;
+    renderProcessedList();
+    renderTable();
+    detailView.innerHTML = `<div id="detail-placeholder"><div class="big">🧾</div><div>Select a processed invoice to view details</div></div>`;
+    showChatEmpty();
+    setStatus("", "");
+  });
+
+  // ── Tabs ───────────────────────────────────────────────────────────────────
+  document.querySelectorAll(".tab").forEach(tab =>
+    tab.addEventListener("click", () => showTab(tab.dataset.tab))
+  );
+
+  function showTab(name) {
+    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+    document.getElementById("detail-view").classList.toggle("active", name === "detail");
+    document.getElementById("table-view").classList.toggle("active", name === "table");
+    document.getElementById("chat-view").classList.toggle("active", name === "chat");
+  }
+
+  // ── Chat ───────────────────────────────────────────────────────────────────
+  const chatMessages = document.getElementById("chat-messages");
+  const chatInput = document.getElementById("chat-input");
+  const sendBtn = document.getElementById("send-btn");
+  const chatEmpty = document.getElementById("chat-empty");
+
+  function hideChatEmpty() { if (chatEmpty) chatEmpty.style.display = "none"; }
+  function showChatEmpty() { if (chatEmpty) chatEmpty.style.display = ""; }
+
+  // Restore a previously saved message directly (no typewriter — it already happened)
+  function restoreMsg(text, role) {
+    const div = document.createElement("div");
+    div.className = `msg ${role}`;
+    // Skip animation for restored messages so they appear instantly on load
+    div.style.animation = "none";
+    div.style.opacity = "1";
+    div.style.transform = "none";
+    if (role === "assistant") {
+      div.innerHTML = linkifyResults(parseMarkdown(text));
+      attachChatLinks(div);
+    } else {
+      div.textContent = text;
+    }
+    chatMessages.appendChild(div);
+  }
+
+  // Clear chat button
+  document.getElementById("clear-chat-btn").addEventListener("click", async () => {
+    await fetch("/chat/clear", { method: "POST" });
+    chatMessages.innerHTML = "";
+    chatMessages.appendChild(chatEmpty);
+    showChatEmpty();
+  });
+
+  chatInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+  sendBtn.addEventListener("click", sendMessage);
+
+  function appendMsg(text, role) {
+    const div = document.createElement("div");
+    div.className = `msg ${role}`;
+    div.textContent = text;
+    chatMessages.appendChild(div);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    return div;
+  }
+
+  function appendThinking() {
+    const div = document.createElement("div");
+    div.className = "msg thinking";
+    div.innerHTML = `<span class="dot"></span><span class="dot"></span><span class="dot"></span>`;
+    chatMessages.appendChild(div);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    return div;
+  }
+
+  // Scan rendered HTML for known filenames and invoice numbers, wrap them in clickable spans.
+  // Works on plain text nodes only — never rewrites inside existing tags.
+  function linkifyResults(html) {
+    if (!allResults.length) return html;
+
+    // Build lookup: filename → index, invoice_number → index
+    const tokens = []; // { pattern: RegExp, idx: number, label: string }
+    allResults.forEach((r, idx) => {
+      if (r.source_file) {
+        const escaped = r.source_file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        tokens.push({ pattern: new RegExp(`\\b${escaped}\\b`, "g"), idx, label: r.source_file });
+      }
+      if (r.invoice_number) {
+        const escaped = r.invoice_number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        // Only match invoice numbers that are reasonably specific (≥4 chars)
+        if (r.invoice_number.length >= 4) {
+          tokens.push({ pattern: new RegExp(`\\b${escaped}\\b`, "g"), idx, label: r.invoice_number });
+        }
+      }
+    });
+
+    if (!tokens.length) return html;
+
+    // Parse into segments of tags vs text, only replace inside text segments
+    const segments = html.split(/(<[^>]+>)/);
+    return segments.map(seg => {
+      if (seg.startsWith("<")) return seg; // it's a tag — leave alone
+      let out = seg;
+      tokens.forEach(({ pattern, idx, label }) => {
+        out = out.replace(pattern, match =>
+          `<span class="chat-link" data-idx="${idx}" title="View ${label}">${match}</span>`
+        );
+      });
+      return out;
+    }).join("");
+  }
+
+  // Attach click listeners to any .chat-link spans inside a message element
+  function attachChatLinks(el) {
+    el.querySelectorAll(".chat-link[data-idx]").forEach(span => {
+      span.addEventListener("click", () => {
+        const idx = parseInt(span.dataset.idx, 10);
+        if (!isNaN(idx) && allResults[idx]) {
+          selectResult(idx);
+        }
+      });
+    });
+  }
+
+  // Convert common markdown to HTML — handles bold, italic, inline code, line breaks
+  function parseMarkdown(text) {
+    // Escape raw HTML first so nothing injected accidentally
+    const esc = text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+    return esc
+      .replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")   // ***bold italic***
+      .replace(/\*\*(.+?)\*\*/g,     "<strong>$1</strong>")             // **bold**
+      .replace(/\*(.+?)\*/g,         "<em>$1</em>")                     // *italic*
+      .replace(/_([^_]+)_/g,         "<em>$1</em>")                     // _italic_
+      .replace(/`([^`]+)`/g,         "<code>$1</code>")                 // `code`
+      .replace(/^[-*]\s+(.+)$/gm,    "• $1")                           // - list items → bullet
+      .replace(/\n/g,                "<br>");
+  }
+
+  // Reveal words one at a time so the message feels alive without breaking HTML
+  function typewriterMsg(text) {
+    const div = document.createElement("div");
+    div.className = "msg assistant";
+    // Start invisible so the animation begins cleanly after the thinking bubble leaves
+    div.style.opacity = "0";
+    div.style.transform = "translateY(6px)";
+    chatMessages.appendChild(div);
+
+    const html = parseMarkdown(text);
+    const words = html.split(/(<[^>]+>|\s+)/); // split on tags or whitespace, preserve both
+    let i = 0;
+    const delay = Math.max(18, Math.min(55, 2400 / words.length));
+
+    // Fade the bubble in first, then start revealing words
+    requestAnimationFrame(() => {
+      div.style.transition = "opacity 0.18s ease, transform 0.18s ease";
+      div.style.opacity = "1";
+      div.style.transform = "translateY(0)";
+
+      function tick() {
+        if (i < words.length) {
+          div.innerHTML = words.slice(0, ++i).join("") + '<span class="cursor">▍</span>';
+          chatMessages.scrollTop = chatMessages.scrollHeight;
+          setTimeout(tick, delay);
+        } else {
+          const linked = linkifyResults(html);
+          div.innerHTML = linked; // final clean render, no cursor
+          attachChatLinks(div);
+        }
+      }
+      setTimeout(tick, 160); // slight pause after bubble appears
+    });
+
+    return div;
+  }
+
+  async function sendMessage() {
+    const q = chatInput.value.trim();
+    if (!q || !getApiKey()) return;
+
+    chatInput.value = "";
+    sendBtn.disabled = true;
+    hideChatEmpty();
+
+    appendMsg(q, "user");
+    const thinking = appendThinking();
+
+    try {
+      const res = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": getApiKey() },
+        body: JSON.stringify({ question: q }),
+      });
+      const data = await res.json();
+      thinking.remove();
+
+      if (data.error) appendMsg("⚠ " + data.error, "assistant");
+      else typewriterMsg(data.answer);
+
+    } catch (e) {
+      thinking.remove();
+      appendMsg("Network error: " + e.message, "assistant");
+    } finally {
+      sendBtn.disabled = false;
+      chatInput.focus();
+    }
+  }
+
+  // ── Stats bar ──────────────────────────────────────────────────────────────
+  const statsBar = document.getElementById("stats-bar");
+
+  async function loadStats() {
+    try {
+      const res = await fetch("/stats");
+      const s = await res.json();
+      renderStats(s);
+    } catch (e) {
+      // silently ignore — stats are decorative
+    }
+  }
+
+  function renderStats(s) {
+    if (!s || s.total_invoices === 0) {
+      statsBar.classList.add("empty");
+      return;
+    }
+    statsBar.classList.remove("empty");
+
+    const stat = (label, value) =>
+      `<div class="stat-item"><span class="stat-label">${label}</span><span class="stat-value">${value}</span></div>`;
+    const div = () => `<div class="stat-divider"></div>`;
+
+    const tier1Pct = s.tier1_pct != null ? `${s.tier1_pct}%` : "—";
+    const tier2Pct = s.tier1_pct != null ? `${(100 - s.tier1_pct).toFixed(1)}%` : "—";
+    const avgConf = s.avg_confidence != null ? `${Math.round(s.avg_confidence * 100)}%` : "—";
+
+    statsBar.innerHTML = [
+      stat("Documents", s.total_invoices),
+      div(),
+      stat("Tier 1", `${s.tier1_count} (${tier1Pct})`),
+      stat("Tier 2", `${s.tier2_count} (${tier2Pct})`),
+      div(),
+      stat("Avg Confidence", avgConf),
+    ].join("");
+  }
+
+  // Refresh stats after each upload completes
+  const _origSetStatus = setStatus;
+  setStatus = function(msg, cls) {
+    _origSetStatus(msg, cls);
+    if (cls === "success") loadStats();
+  };
+
+  // Also refresh after clear
+  clearBtn.addEventListener("click", () => loadStats(), { capture: false });
+
+  // ── Load existing results injected by server on page load ─────────────────
+  (function () {
+    try {
+      const initial = {{ initial_results | safe }};
+      if (initial && initial.length) {
+        allResults = initial;
+        renderProcessedList();
+        renderTable();
+        _origSetStatus(`${allResults.length} invoice(s) loaded from cache`, "success");
+        setTimeout(() => _origSetStatus("", ""), 3000);
+        loadStats();
+      }
+    } catch (e) {
+      console.error("Failed to load initial results:", e);
+    }
+
+    // Restore chat history
+    try {
+      const savedChat = {{ initial_chat | safe }};
+      if (savedChat && savedChat.length) {
+        hideChatEmpty();
+        savedChat.forEach(m => restoreMsg(m.content, m.role));
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+    } catch (e) {
+      console.error("Failed to restore chat:", e);
+    }
+  })();
+</script>
+
+</body>
+</html>
